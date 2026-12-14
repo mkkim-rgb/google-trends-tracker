@@ -253,10 +253,35 @@ def run_competitors(sh, today_d, do_month, do_week, do_day, keep_until):
             if out:
                 write_tab(ws, hdr, out); log(f"  → {grp}_{geo}_개별_{unit} {len(out)}행")
 
+def monthly_gaps(sh, keep_until):
+    """월간 탭(자사 {브랜드}_{나라}_월간 + 경쟁사 {그룹}_{나라}_{묶음|개별}_월간)을 다시 읽어
+       '기존에 행이 있던 키워드/브랜드인데 전월(keep_until) 행이 없는 것'을 찾는다.
+       429로 실패하면 기존 행을 유지하고 초록불로 끝나 빈 달이 조용히 남던 문제(2026-12-02 DF_US 11월 누락) 대응.
+       반환: ["탭: 키워드(마지막 년월)", ...]"""
+    gaps = []
+    for ws in sh.worksheets():
+        parts = ws.title.split("_")
+        if not ws.title.endswith("_월간") or len(parts) not in (3, 4):
+            continue
+        if ONLY_COUNTRY and parts[1].upper() != ONLY_COUNTRY:
+            continue
+        last = {}
+        for row in ws.get_all_values()[1:]:
+            if len(row) >= 2 and row[0] and row[1]:
+                last[row[1]] = max(last.get(row[1], ""), row[0])
+        for kw, ym in last.items():
+            if ym < keep_until:
+                gaps.append(f"{ws.title}: {kw}(마지막 {ym})")
+    return gaps
+
 def main():
+    global MODE
     today_d = datetime.date.today()
     today = today_d.isoformat()
     keep_until = (today_d.replace(day=1) - datetime.timedelta(days=1)).strftime("%Y-%m")  # 전월(YYYY-MM): 진행중인 이번달 제외
+    retry = MODE == "monthly_retry"   # 월간 재시도: 전월이 빈 탭이 있을 때만 월간 수집
+    if retry:
+        MODE = "monthly"
     do_month = MODE in ("both", "all", "monthly")
     do_week  = MODE in ("both", "all", "weekly")
     do_day   = MODE in ("all", "daily")
@@ -267,6 +292,15 @@ def main():
     sh = gc.open_by_key(SHEET_ID)
     cfg = sh.worksheet(CONFIG_TAB).get_all_records()  # [{브랜드,나라,키워드,쿼리지수}, ...]
     log(f"설정 {len(cfg)}행 로드, 오늘={today}")
+
+    if retry:
+        gaps = monthly_gaps(sh, keep_until)
+        if not gaps:
+            log(f"[월간 재시도] {ONLY_COUNTRY or '전체'} 월간 탭 모두 {keep_until}까지 있음 → 건너뜀")
+            return 0
+        log(f"[월간 재시도] {keep_until} 빠진 항목 {len(gaps)}개 → 월간 다시 수집")
+        for g in gaps:
+            log(f"    {g}")
 
     # 설정을 brand_country(prefix)로 그룹화 — 한 탭에 여러 키워드 누적
     groups, order = {}, []
@@ -380,7 +414,15 @@ def main():
 
     if do_month:
         apply_calc_formulas(sh)   # 계산값을 설정N 참조 수식으로 (자동 반영)
+        gaps = monthly_gaps(sh, keep_until)
+        if gaps:
+            # 데이터는 기록된 그대로 두고, 실행만 실패(빨간불)로 표시 → 다음날 monthly_retry가 다시 채움
+            log(f"!! 월간 {keep_until} 누락 {len(gaps)}개 — 실행을 실패로 표시")
+            for g in gaps:
+                log(f"    {g}")
+            return 1
     log("완료")
+    return 0
 
 if __name__ == "__main__":
     sys.exit(main())

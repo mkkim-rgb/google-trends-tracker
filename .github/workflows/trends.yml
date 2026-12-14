@@ -10,6 +10,10 @@ on:
     - cron: "0 21 1 * *"   # KR 2일 06:00 KST (=1일 21:00 UTC)
     - cron: "0 22 1 * *"   # US 2일 07:00 KST
     - cron: "17 0 2 * *"   # JP 2일 09:17 KST (=2일 00:17 UTC)
+    # ── 월간 재시도: 3~5일 (MODE=monthly_retry). 전월이 빈 월간 탭이 있을 때만 다시 수집, 없으면 바로 종료 ──
+    - cron: "10 21 2-4 * *"  # KR 3~5일 06:10 KST
+    - cron: "10 22 2-4 * *"  # US 3~5일 07:10 KST
+    - cron: "27 0 3-5 * *"   # JP 3~5일 09:27 KST
     # ── 일간: 매일 (MODE=daily, 최근 약 9개월 일별). 일별 대상 나라 = DAILY_GEOS(기본 US) ──
     - cron: "30 23 * * *"  # US 매일 08:30 KST (=23:30 UTC)
   workflow_dispatch:
@@ -19,7 +23,7 @@ on:
         required: false
         default: ""
       mode:
-        description: "weekly / monthly / daily / both(=주+월) / all(=주+월+일)"
+        description: "weekly / monthly / monthly_retry(전월 빈 탭 있을 때만) / daily / both(=주+월) / all(=주+월+일)"
         required: false
         default: "both"
 
@@ -46,6 +50,9 @@ jobs:
             "0 21 1 * *") C=KR; M=monthly ;;
             "0 22 1 * *") C=US; M=monthly ;;
             "17 0 2 * *") C=JP; M=monthly ;;
+            "10 21 2-4 * *") C=KR; M=monthly_retry ;;
+            "10 22 2-4 * *") C=US; M=monthly_retry ;;
+            "27 0 3-5 * *") C=JP; M=monthly_retry ;;
             "30 23 * * *") C=US; M=daily ;;
             *) C="${{ github.event.inputs.country }}"; M="${{ github.event.inputs.mode }}" ;;
           esac
